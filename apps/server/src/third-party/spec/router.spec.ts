@@ -365,6 +365,26 @@ describe("Third-Party API", () => {
     return () => faucet;
   };
 
+  /**
+   * Healthy in every respect except that its wallet cannot be serialized, so
+   * the server's own snapshot write fails and drops the persistence gauge.
+   */
+  const faucetThatCannotPersist = (receiver: string): FaucetResource => {
+    const { faucet } = prepareFakeFaucet(config, receiver);
+    return () =>
+      pipe(
+        faucet,
+        Resource.map((healthy) => ({
+          ...healthy,
+          serializeWalletState: () => ({
+            shielded: Promise.reject(new Error("wallet mid-resync")),
+            unshielded: Promise.reject(new Error("wallet mid-resync")),
+            dust: Promise.reject(new Error("wallet mid-resync")),
+          }),
+        })),
+      );
+  };
+
   /** A faucet whose wallet is in `state`, for the health-driven paths. */
   const faucetInState = (state: WalletState): FaucetResource => {
     const state$ = new BehaviorSubject<FaucetState>(calculateFaucetState(state));
@@ -424,6 +444,26 @@ describe("Third-Party API", () => {
         },
       },
     }) as unknown as WalletState;
+
+  /**
+   * `prepareServer` subscribes `timer(0, …)`, so a real snapshot write is
+   * already in flight when `use` starts and sets the gauge itself when it
+   * lands — pinning the gauge by hand races it. Pair this with
+   * `faucetThatCannotPersist` and wait for the write to fail instead: that is
+   * the real #77 path, and with the next tick 15 minutes away the 0 holds for
+   * the rest of the case.
+   */
+  const afterPersistenceFailed = async (attempts = 100): Promise<void> => {
+    const value = (await statePersistenceStatus.get()).values[0]?.value;
+    if (value === 0) {
+      return;
+    }
+    if (attempts <= 1) {
+      throw new Error("The snapshot write never dropped the persistence gauge to 0");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return afterPersistenceFailed(attempts - 1);
+  };
 
   const pollUntilSettled = async (dripId: string, attempts = 60): Promise<string> => {
     const status = await get(`/drips/${dripId}`).then((result) => result.body.status as string);
@@ -717,8 +757,8 @@ describe("Third-Party API", () => {
     // never exercised on `/v1` (#77).
     it("returns 503 SERVICE_UNAVAILABLE once a snapshot write has failed", async () => {
       const receiver = getRandomBech32mAddress();
-      const result = await withServer(config, faucetFor(receiver), () => {
-        statePersistenceStatus.set(0);
+      const result = await withServer(config, faucetThatCannotPersist(receiver), async () => {
+        await afterPersistenceFailed();
         return post(validBody(receiver));
       });
 
@@ -839,10 +879,14 @@ describe("Third-Party API", () => {
     });
 
     it("reports INTERNAL_ERROR once a snapshot write has failed", async () => {
-      const result = await withServer(config, faucetFor(getRandomBech32mAddress()), () => {
-        statePersistenceStatus.set(0);
-        return get("/health");
-      });
+      const result = await withServer(
+        config,
+        faucetThatCannotPersist(getRandomBech32mAddress()),
+        async () => {
+          await afterPersistenceFailed();
+          return get("/health");
+        },
+      );
 
       expect(result.response.status).toBe(200);
       expect(result.body).toEqual({ status: "NOT_SERVING", reason: "INTERNAL_ERROR" });
