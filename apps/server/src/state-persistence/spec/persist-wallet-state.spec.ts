@@ -113,11 +113,14 @@ describe("persistWalletState", () => {
       }),
     });
 
-    await persist();
-    // Unhandled rejections are reported a macrotask later, so give the check
-    // a turn of the event loop before asserting none arrived.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    process.off("unhandledRejection", unhandled);
+    try {
+      await persist();
+      // Unhandled rejections are reported a macrotask later, so give the check
+      // a turn of the event loop before asserting none arrived.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
 
     expect(unhandled).not.toHaveBeenCalled();
     expect(await gauge()).toBe(0);
