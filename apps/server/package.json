@@ -43,7 +43,7 @@
     "@types/express": "^5.0.0",
     "@types/jsonwebtoken": "^9.0.4",
     "@types/lodash": "^4.17.27",
-    "@types/passport-jwt": "^4.0.1",
+    "@types/passport-jwt": "^4.0.2",
     "@types/passport-local": "^1.0.37",
     "convict": "^6.2.5",
     "cors": "^2.8.5",
