@@ -38,8 +38,8 @@
     "@midnightntwrk/wallet-sdk": "^2.0.1",
     "@types/lodash": "^4.17.27",
     "lodash": "^4.18.1",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.1"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "fp-ts": "^2.16.0",
