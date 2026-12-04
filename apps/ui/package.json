@@ -21,7 +21,7 @@
     "@marsidev/react-turnstile": "^1.6.3",
     "@midnightntwrk/faucet-client": "workspace:^",
     "@midnightntwrk/faucet-internal-api": "workspace:^",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "classnames": "^2.3.2",
     "fp-ts": "^2.16.1",
@@ -43,7 +43,7 @@
     "mini-css-extract-plugin": "2.10.2",
     "ts-loader": "9.6.2",
     "typescript": "6.0.3",
-    "vite": "8.3.8",
+    "vite": "8.4.0",
     "vite-plugin-wasm": "3.6.0"
   }
 }
