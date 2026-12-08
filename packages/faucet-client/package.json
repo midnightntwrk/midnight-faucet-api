@@ -32,7 +32,7 @@
     "dist/"
   ],
   "devDependencies": {
-    "eslint": "10.15.0",
+    "eslint": "10.16.0",
     "fast-check": "4.11.0",
     "testcontainers": "12.2.2",
     "typescript": "6.0.3"
