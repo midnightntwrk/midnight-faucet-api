@@ -6,9 +6,7 @@ on:
   pull_request:
     types: [opened, edited, synchronize]
 
-permissions:
-  contents: read
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: ai-assisted-label-${{ github.event.pull_request.number }}
@@ -16,4 +14,9 @@ concurrency:
 
 jobs:
   apply:
+    # The called workflow declares no permissions of its own, so this grant is the
+    # token it runs with: it reads the PR's commits and labels the PR.
+    permissions:
+      contents: read # The called workflow documents this as part of the grant it expects
+      pull-requests: write # This is needed to add bot:ai-assisted to the pull request
     uses: midnightntwrk/workflows/.github/workflows/ai-assisted-label.yml@2a516da4425edff87dd8d080bfb1c4125866f727
