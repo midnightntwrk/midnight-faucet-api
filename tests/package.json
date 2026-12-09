@@ -19,13 +19,13 @@
     "io-ts": "^2.2.20",
     "luxon": "*",
     "typescript": "^6.0.2",
-    "vite": "^8.4.0",
+    "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
   "dependencies": {
     "@midnightntwrk/ledger-v9": "^1.0.2-rc.0",
     "@midnightntwrk/wallet-sdk": "^2.0.1",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "axios": "^1.21.1",
     "dotenv": "^18.0.10",
     "pino": "^10.4.0",
