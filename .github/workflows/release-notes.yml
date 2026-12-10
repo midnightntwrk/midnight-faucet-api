@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
-      # The generator reads PR titles, bodies and labels to source and classify changes;
-      # write is needed to open the PR that lands RELEASE_NOTES.md.
-      pull-requests: write
+      contents: write # This is needed by `gh release edit` to replace the release body
+      # The generator only reads PR titles, bodies and labels; the PR that lands
+      # RELEASE_NOTES.md is opened with MIDNIGHTCI_REPO, not this token.
+      pull-requests: read # This is needed to source and classify changes from merged PRs
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

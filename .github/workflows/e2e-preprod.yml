@@ -12,10 +12,9 @@ jobs:
   test:
     name: Faucet E2E Test
     permissions:
-      contents: read
-      packages: read
-      checks: write
-      pull-requests: write
+      contents: read # This is required for actions/checkout
+      packages: read # This is required for using GH docker registry
+      checks: write # This is needed to upload test results
     uses: ./.github/workflows/e2e-test.yml
     with:
       network: preprod

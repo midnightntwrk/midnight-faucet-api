@@ -174,8 +174,8 @@ jobs:
     needs: check
     if: ${{ github.event_name == 'push' }}
     permissions:
-      contents: read
-      packages: write
+      contents: read # This is required for actions/checkout
+      packages: write # This is required for pushing the image to the GH docker registry
     secrets:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     uses: ./.github/workflows/cd.yml

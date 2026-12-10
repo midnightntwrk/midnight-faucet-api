@@ -6,8 +6,7 @@ on:
   issues:
     types: [opened]
 
-permissions:
-  issues: write
+permissions: {}
 
 concurrency:
   group: default-labels-on-open-${{ github.event.issue.number }}
@@ -15,4 +14,8 @@ concurrency:
 
 jobs:
   apply:
+    # The called workflow declares no permissions of its own, so this grant is the
+    # token it runs with.
+    permissions:
+      issues: write # This is needed to stamp status:untriaged on the opened issue
     uses: midnightntwrk/workflows/.github/workflows/default-labels-on-open.yml@2a516da4425edff87dd8d080bfb1c4125866f727

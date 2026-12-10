@@ -6,8 +6,7 @@ on:
   issues:
     types: [assigned]
 
-permissions:
-  issues: write
+permissions: {}
 
 concurrency:
   group: drop-untriaged-on-assign-${{ github.event.issue.number }}
@@ -15,4 +14,8 @@ concurrency:
 
 jobs:
   apply:
+    # The called workflow declares no permissions of its own, so this grant is the
+    # token it runs with.
+    permissions:
+      issues: write # This is needed to remove status:untriaged from the assigned issue
     uses: midnightntwrk/workflows/.github/workflows/drop-untriaged-on-assign.yml@2a516da4425edff87dd8d080bfb1c4125866f727

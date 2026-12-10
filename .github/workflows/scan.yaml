@@ -19,10 +19,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      actions: read
-      contents: read
-      security-events: write
-      statuses: write
+      actions: read # This is required for Scorecard's workflow-permissions checks
+      contents: read # This is required for actions/checkout
+      security-events: write # This is needed to upload the SARIF results to code scanning
+      statuses: write # This is needed to report the differential gate's verdict on the commit
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
