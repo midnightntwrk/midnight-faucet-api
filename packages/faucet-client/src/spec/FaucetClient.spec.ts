@@ -1,0 +1,85 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ClientError, FaucetClient } from "../FaucetClient.js";
+
+const ADDRESS = "mn_addr_test1";
+
+const respondWith = (status: number, body: string) =>
+  vi.fn(() => Promise.resolve(new Response(body, { status })));
+
+const requestTokens = () =>
+  FaucetClient({ url: "http://faucet.test/api", pollInterval: 10 }).requestTokens(
+    ADDRESS,
+    "captcha-token",
+    "1000",
+  );
+
+const rejectionOf = (promise: Promise<unknown>): Promise<unknown> =>
+  promise.then(
+    (value) => Promise.reject(new Error(`expected a rejection, got ${JSON.stringify(value)}`)),
+    (error: unknown) => error,
+  );
+
+const clientErrorFrom = async (promise: Promise<unknown>): Promise<ClientError> => {
+  const error = await rejectionOf(promise);
+  if (!(error instanceof ClientError)) {
+    throw new Error(`expected a ClientError, got ${String(error)}`);
+  }
+  return error;
+};
+
+describe("FaucetClient.requestTokens error mapping", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("passes the server's JSON error message through", async () => {
+    vi.stubGlobal(
+      "fetch",
+      respondWith(400, JSON.stringify({ error: "Provided address is invalid" })),
+    );
+
+    const error = await clientErrorFrom(requestTokens());
+
+    expect(error.type).toBe("error");
+    expect(error.message).toMatch("Provided address is invalid");
+  });
+
+  it("names the status when an error response is not JSON", async () => {
+    vi.stubGlobal("fetch", respondWith(502, "<html><body>502 Bad Gateway</body></html>"));
+
+    const error = await clientErrorFrom(requestTokens());
+
+    expect(error.type).toBe("error");
+    expect(error.message).toMatch(/HTTP 502/);
+  });
+
+  it("reports a network failure as a ClientError", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
+    );
+
+    const error = await clientErrorFrom(requestTokens());
+
+    expect(error.type).toBe("error");
+    expect(error.message).toMatch(/Could not reach the faucet: Failed to fetch/);
+  });
+
+  it("reports a successful response that is not JSON as a decoding error", async () => {
+    vi.stubGlobal("fetch", respondWith(200, "<html></html>"));
+
+    const error = await clientErrorFrom(requestTokens());
+
+    expect(error.type).toBe("decoding_error");
+    expect(error.message).toMatch(/HTTP 200/);
+  });
+
+  it("reports a successful JSON response that does not match the drip codec as a decoding error", async () => {
+    vi.stubGlobal("fetch", respondWith(200, JSON.stringify({ unexpected: true })));
+
+    const error = await clientErrorFrom(requestTokens());
+
+    expect(error.type).toBe("decoding_error");
+    expect(error.message).toMatch(/dripId/);
+  });
+});

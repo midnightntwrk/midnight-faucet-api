@@ -43,21 +43,46 @@ const parseResponse =
           .then(t.failures)
           .then(PathReporter.report)
           .then((array) => array.join("\n"))
-          .then((message) => Promise.reject(new Error(message))),
+          .then((message) => Promise.reject(new ClientError("decoding_error", message))),
       (value: T) => Promise.resolve(value),
     )(decodeResult);
   };
 
 const parseDripResponse = parseResponse(dripResponseCodec);
 
+const describeError = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+// A proxy or CDN in front of the faucet can answer with an HTML page instead of the API's JSON. Turning
+// that into a ClientError that names the status keeps the caller from showing a generic message that
+// hides which response actually came back.
+const readJSON = (
+  response: { status: number; text(): Promise<string> },
+  onNotJSON: (status: number) => ClientError,
+): Promise<unknown> =>
+  response.text().then((text) =>
+    either.fold(
+      (error: ClientError) => Promise.reject(error),
+      (parsed: unknown) => Promise.resolve(parsed),
+    )(
+      either.tryCatch(
+        (): unknown => JSON.parse(text),
+        () => onNotJSON(response.status),
+      ),
+    ),
+  );
+
 const parseJSON = async (response: {
   ok: boolean;
   status: number;
-  json(): Promise<unknown>;
   text(): Promise<string>;
 }): Promise<unknown> => {
   if (response.ok) {
-    return response.json();
+    return readJSON(
+      response,
+      (status) =>
+        new ClientError("decoding_error", `Faucet returned HTTP ${status} with a non-JSON body`),
+    );
   } else if (!response.ok && response.status === 401) {
     return response.text().then((text) => Promise.reject(new ClientError("auth_error", text)));
   } else if (!response.ok && response.status === 429) {
@@ -65,7 +90,10 @@ const parseJSON = async (response: {
       .text()
       .then((text) => Promise.reject(new ClientError("rate_limit_error", text)));
   } else {
-    return response.json().then((parsed) => {
+    return readJSON(
+      response,
+      (status) => new ClientError("error", `Faucet returned HTTP ${status} with a non-JSON body`),
+    ).then((parsed) => {
       const maybeKnownError = errorResponseCodec.decode(parsed);
       const error = either.fold(
         () => {
@@ -180,6 +208,11 @@ export const FaucetClient = ({
         },
         body: JSON.stringify(dripRequestCodec.encode(request)),
       })
+        .catch((error: unknown) =>
+          Promise.reject(
+            new ClientError("error", `Could not reach the faucet: ${describeError(error)}`),
+          ),
+        )
         .then(parseJSON)
         .then(parseDripResponse)
         .then((drip: DripResponse) => pollForResponse(drip?.dripId));
