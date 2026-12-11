@@ -50,17 +50,35 @@ const parseResponse =
 
 const parseDripResponse = parseResponse(dripResponseCodec);
 
+// The drip routes answer errors as `{ error: string }` rather than the `ErrorResponse` shape.
+const dripErrorBodyCodec = t.type({ error: t.string });
+type DripErrorBody = t.TypeOf<typeof dripErrorBodyCodec>;
+
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-// A proxy or CDN in front of the faucet can answer with an HTML page instead of the API's JSON. Turning
-// that into a ClientError that names the status keeps the caller from showing a generic message that
-// hides which response actually came back.
+// parseJSON rejects only with ClientErrors, so the caller never falls back to a generic message that hides
+// which response actually came back.
+
+// A connection that drops part-way through the body fails here, after fetch itself has resolved.
+const readText = (response: { status: number; text(): Promise<string> }): Promise<string> =>
+  response
+    .text()
+    .catch((error: unknown) =>
+      Promise.reject(
+        new ClientError(
+          "error",
+          `Faucet returned HTTP ${response.status} but its body could not be read: ${describeError(error)}`,
+        ),
+      ),
+    );
+
+// A proxy or CDN in front of the faucet can answer with an HTML page instead of the API's JSON.
 const readJSON = (
   response: { status: number; text(): Promise<string> },
   onNotJSON: (status: number) => ClientError,
 ): Promise<unknown> =>
-  response.text().then((text) =>
+  readText(response).then((text) =>
     either.fold(
       (error: ClientError) => Promise.reject(error),
       (parsed: unknown) => Promise.resolve(parsed),
@@ -84,11 +102,11 @@ const parseJSON = async (response: {
         new ClientError("decoding_error", `Faucet returned HTTP ${status} with a non-JSON body`),
     );
   } else if (!response.ok && response.status === 401) {
-    return response.text().then((text) => Promise.reject(new ClientError("auth_error", text)));
+    return readText(response).then((text) => Promise.reject(new ClientError("auth_error", text)));
   } else if (!response.ok && response.status === 429) {
-    return response
-      .text()
-      .then((text) => Promise.reject(new ClientError("rate_limit_error", text)));
+    return readText(response).then((text) =>
+      Promise.reject(new ClientError("rate_limit_error", text)),
+    );
   } else {
     return readJSON(
       response,
@@ -96,14 +114,14 @@ const parseJSON = async (response: {
     ).then((parsed) => {
       const maybeKnownError = errorResponseCodec.decode(parsed);
       const error = either.fold(
-        () => {
-          // Try to extract error message from drip API error format
-          const dripError = parsed as { error?: string };
-          if (dripError.error) {
-            return new ClientError("error", dripError.error);
-          }
-          return new ClientError("decoding_error", JSON.stringify(parsed));
-        },
+        () =>
+          either.fold(
+            () => new ClientError("decoding_error", JSON.stringify(parsed)),
+            ({ error }: DripErrorBody) =>
+              error === ""
+                ? new ClientError("decoding_error", JSON.stringify(parsed))
+                : new ClientError("error", error),
+          )(dripErrorBodyCodec.decode(parsed)),
         (err: ErrorResponse) => new ClientError(err.status, err.message),
       )(maybeKnownError);
 

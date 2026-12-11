@@ -63,8 +63,42 @@ describe("FaucetClient.requestTokens", () => {
     const error = await clientErrorFrom(requestTokens());
 
     expect(error.type).toBe("error");
-    expect(error.message).toMatch("Provided address is invalid");
+    expect(error.message).toBe("Provided address is invalid");
   });
+
+  it.each([null, { error: "" }])(
+    "reports a JSON error body without an error message (%j) as a decoding error",
+    async (body) => {
+      vi.stubGlobal("fetch", respondWith(400, JSON.stringify(body)));
+
+      const error = await clientErrorFrom(requestTokens());
+
+      expect(error.type).toBe("decoding_error");
+      expect(error.message).toBe(JSON.stringify(body));
+    },
+  );
+
+  it.each([200, 401, 429, 502])(
+    "names the status when the body of an HTTP %i response cannot be read",
+    async (status) => {
+      const failingBody = new ReadableStream({
+        start(controller) {
+          controller.error(new TypeError("network error"));
+        },
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => Promise.resolve(new Response(failingBody, { status }))),
+      );
+
+      const error = await clientErrorFrom(requestTokens());
+
+      expect(error.type).toBe("error");
+      expect(error.message).toBe(
+        `Faucet returned HTTP ${status} but its body could not be read: network error`,
+      );
+    },
+  );
 
   it("names the status when an error response is not JSON", async () => {
     vi.stubGlobal("fetch", respondWith(502, "<html><body>502 Bad Gateway</body></html>"));
