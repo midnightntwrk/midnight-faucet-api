@@ -27,9 +27,31 @@ const clientErrorFrom = async (promise: Promise<unknown>): Promise<ClientError> 
   return error;
 };
 
-describe("FaucetClient.requestTokens error mapping", () => {
+describe("FaucetClient.requestTokens", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("resolves with the confirmed drip when the server answers with JSON", async () => {
+    const drip = (status: "PENDING" | "CONFIRMED") => ({
+      dripId: "drip-1",
+      status,
+      taskStatus: status === "PENDING" ? "scheduled" : "success",
+      transactionHash: status === "PENDING" ? null : "tx-1",
+      error: null,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) =>
+        Promise.resolve(
+          new Response(JSON.stringify(drip(init?.method === "POST" ? "PENDING" : "CONFIRMED")), {
+            status: 200,
+          }),
+        ),
+      ),
+    );
+
+    await expect(requestTokens()).resolves.toEqual(drip("CONFIRMED"));
   });
 
   it("passes the server's JSON error message through", async () => {

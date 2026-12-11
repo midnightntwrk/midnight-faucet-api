@@ -34,8 +34,8 @@ const describeResponse = async (response: Response) => {
   };
 };
 
-// The UI turns any drip response it cannot parse into one generic message, so the step's failure
-// alone cannot say whether the faucet, a proxy in front of it, or the network answered. Record which.
+// The UI shows only an error message, so the step's failure alone cannot say whether the faucet, a
+// proxy in front of it, or the network answered. Record which.
 const recordDripOutcome = (page: Page): Promise<object> =>
   Promise.race([
     page
