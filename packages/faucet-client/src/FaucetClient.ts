@@ -43,39 +43,85 @@ const parseResponse =
           .then(t.failures)
           .then(PathReporter.report)
           .then((array) => array.join("\n"))
-          .then((message) => Promise.reject(new Error(message))),
+          .then((message) => Promise.reject(new ClientError("decoding_error", message))),
       (value: T) => Promise.resolve(value),
     )(decodeResult);
   };
 
 const parseDripResponse = parseResponse(dripResponseCodec);
 
+// The drip routes answer errors as `{ error: string }` rather than the `ErrorResponse` shape.
+const dripErrorBodyCodec = t.type({ error: t.string });
+type DripErrorBody = t.TypeOf<typeof dripErrorBodyCodec>;
+
+const describeError = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+// parseJSON rejects only with ClientErrors, so the caller never falls back to a generic message that hides
+// which response actually came back.
+
+// A connection that drops part-way through the body fails here, after fetch itself has resolved.
+const readText = (response: { status: number; text(): Promise<string> }): Promise<string> =>
+  response
+    .text()
+    .catch((error: unknown) =>
+      Promise.reject(
+        new ClientError(
+          "error",
+          `Faucet returned HTTP ${response.status} but its body could not be read: ${describeError(error)}`,
+        ),
+      ),
+    );
+
+// A proxy or CDN in front of the faucet can answer with an HTML page instead of the API's JSON.
+const readJSON = (
+  response: { status: number; text(): Promise<string> },
+  onNotJSON: (status: number) => ClientError,
+): Promise<unknown> =>
+  readText(response).then((text) =>
+    either.fold(
+      (error: ClientError) => Promise.reject(error),
+      (parsed: unknown) => Promise.resolve(parsed),
+    )(
+      either.tryCatch(
+        (): unknown => JSON.parse(text),
+        () => onNotJSON(response.status),
+      ),
+    ),
+  );
+
 const parseJSON = async (response: {
   ok: boolean;
   status: number;
-  json(): Promise<unknown>;
   text(): Promise<string>;
 }): Promise<unknown> => {
   if (response.ok) {
-    return response.json();
+    return readJSON(
+      response,
+      (status) =>
+        new ClientError("decoding_error", `Faucet returned HTTP ${status} with a non-JSON body`),
+    );
   } else if (!response.ok && response.status === 401) {
-    return response.text().then((text) => Promise.reject(new ClientError("auth_error", text)));
+    return readText(response).then((text) => Promise.reject(new ClientError("auth_error", text)));
   } else if (!response.ok && response.status === 429) {
-    return response
-      .text()
-      .then((text) => Promise.reject(new ClientError("rate_limit_error", text)));
+    return readText(response).then((text) =>
+      Promise.reject(new ClientError("rate_limit_error", text)),
+    );
   } else {
-    return response.json().then((parsed) => {
+    return readJSON(
+      response,
+      (status) => new ClientError("error", `Faucet returned HTTP ${status} with a non-JSON body`),
+    ).then((parsed) => {
       const maybeKnownError = errorResponseCodec.decode(parsed);
       const error = either.fold(
-        () => {
-          // Try to extract error message from drip API error format
-          const dripError = parsed as { error?: string };
-          if (dripError.error) {
-            return new ClientError("error", dripError.error);
-          }
-          return new ClientError("decoding_error", JSON.stringify(parsed));
-        },
+        () =>
+          either.fold(
+            () => new ClientError("decoding_error", JSON.stringify(parsed)),
+            ({ error }: DripErrorBody) =>
+              error === ""
+                ? new ClientError("decoding_error", JSON.stringify(parsed))
+                : new ClientError("error", error),
+          )(dripErrorBodyCodec.decode(parsed)),
         (err: ErrorResponse) => new ClientError(err.status, err.message),
       )(maybeKnownError);
 
@@ -180,6 +226,11 @@ export const FaucetClient = ({
         },
         body: JSON.stringify(dripRequestCodec.encode(request)),
       })
+        .catch((error: unknown) =>
+          Promise.reject(
+            new ClientError("error", `Could not reach the faucet: ${describeError(error)}`),
+          ),
+        )
         .then(parseJSON)
         .then(parseDripResponse)
         .then((drip: DripResponse) => pollForResponse(drip?.dripId));

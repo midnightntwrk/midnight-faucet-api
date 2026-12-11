@@ -834,6 +834,7 @@ __metadata:
     luxon: "npm:^3.4.3"
     testcontainers: "npm:12.2.2"
     typescript: "npm:6.0.3"
+    vitest: "npm:^5.1.2"
   peerDependencies:
     fp-ts: ^2.16.0
     io-ts: ^2.2.20
