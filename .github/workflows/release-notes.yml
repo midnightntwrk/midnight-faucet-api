@@ -30,9 +30,12 @@ jobs:
           ref: ${{ github.event.release.tag_name || github.ref }}
           persist-credentials: false
 
-      - name: Set up Node.js
+      # The ignore sits here rather than on the `uses:` line because ref-version-mismatch
+      # requires the version to be that line's whole trailing comment; a directive after
+      # `# v7.1.0` makes the version unparseable and trips that audit instead.
+      - name: Set up Node.js # zizmor: ignore[cache-poisoning]
         # No `cache:` input, so setup-node performs no caching here.
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 # zizmor: ignore[cache-poisoning]
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: ".nvmrc"
 
