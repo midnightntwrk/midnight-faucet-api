@@ -49,9 +49,17 @@ jobs:
         run: |
           if [ "${GITHUB_REF}" != "${GITHUB_REF#refs/tags/}" ]; then
             echo "is_tag=true" >> "$GITHUB_OUTPUT"
+            # `v1.3.0-rc.0` goes out as `rc` and `v1.3.0-alpha.1` as `alpha`. Only a full
+            # release may be `latest`, which is what a plain `npm install` resolves to.
+            case "$GITHUB_REF_NAME" in
+              *-*) prerelease="${GITHUB_REF_NAME#*-}"; npm_tag="${prerelease%%.*}" ;;
+              *)   npm_tag="latest" ;;
+            esac
           else
             echo "is_tag=false" >> "$GITHUB_OUTPUT"
+            npm_tag="prerelease"
           fi
+          echo "npm_tag=$npm_tag" >> "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/setup-workspace
 
@@ -137,10 +145,5 @@ jobs:
       - name: Publish packages
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          IS_TAG: ${{ steps.kind.outputs.is_tag }}
-        run: |
-          if [ "$IS_TAG" = "true" ]; then
-            yarn do-publish --cache-dir ./turbo_cache
-          else
-            yarn do-publish --cache-dir ./turbo_cache -- --tag prerelease
-          fi
+          NPM_TAG: ${{ steps.kind.outputs.npm_tag }}
+        run: yarn do-publish --cache-dir ./turbo_cache -- --tag "$NPM_TAG"
