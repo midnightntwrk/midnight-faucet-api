@@ -39,7 +39,7 @@
     "typescript": "6.0.3"
   },
   "peerDependencies": {
-    "@midnightntwrk/wallet-sdk-address-format": "^4.0.0",
+    "@midnightntwrk/wallet-sdk-address-format": "4.0.2-rc.0",
     "fp-ts": "^2.16.0",
     "io-ts": "^2.2.20",
     "luxon": "^3.4.3",

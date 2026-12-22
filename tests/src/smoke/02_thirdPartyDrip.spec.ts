@@ -2,7 +2,7 @@ import axios from "axios";
 import * as utils from "../e2e/setup/utils";
 import { useTestContainersFixture } from "./test-fixture";
 import { WalletFacade } from "@midnightntwrk/wallet-sdk-facade";
-import * as ledger from "@midnightntwrk/ledger-v9";
+import * as ledger from "@midnightntwrk/ledger-v10";
 import { describe, expect, beforeAll, afterAll, test } from "vitest";
 import { randomBytes } from "node:crypto";
 import { NetworkId } from "@midnightntwrk/wallet-sdk-abstractions";

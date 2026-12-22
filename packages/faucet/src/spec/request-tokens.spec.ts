@@ -2,11 +2,15 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { BehaviorSubject, firstValueFrom } from "rxjs";
 import pino from "pino";
 import { createKeystore } from "@midnightntwrk/wallet-sdk-unshielded-wallet";
-import { unshieldedToken } from "@midnightntwrk/ledger-v9";
-import { NetworkId, WalletTransaction } from "@midnightntwrk/wallet-sdk-abstractions";
+import { unshieldedToken } from "@midnightntwrk/ledger-v10";
+import {
+  NetworkId,
+  ProtocolVersion,
+  WalletTransaction,
+} from "@midnightntwrk/wallet-sdk-abstractions";
 
 import { FaucetConfig, InsufficientFundsError, mkRequestTokens } from "../FaucetImpl.js";
-import { LedgerV9OnlySchedule, type FaucetWallet } from "../WalletFactory.js";
+import { type FaucetWallet } from "../WalletFactory.js";
 import * as WalletSeedUtils from "../WalletSeedUtils.js";
 
 const TX_HASH = "txhash-abc";
@@ -91,6 +95,8 @@ const makeFakeWallet = (available: UnshieldedCoin[]) => {
     signError: null as Error | null,
     finalizeError: null as Error | null,
     revertError: null as Error | null,
+    /** The protocol version finalized transactions are sealed at. */
+    authoredAt: ProtocolVersion.V10NativeForkVersion,
 
     /** The recipe the last `transferTransaction` handed out, for identity checks. */
     lastRecipe: null as unknown,
@@ -114,19 +120,18 @@ const makeFakeWallet = (available: UnshieldedCoin[]) => {
     },
 
     // The SDK hands back a transaction sealed with the protocol version it was built at, not a bare
-    // one, and the faucet has to unwrap it at the version it acts in — so the fake stamps one too.
-    // Stamped at the floor, which is where the single-variant wallets the faucet composes seal theirs.
+    // one, and the faucet has to unwrap it at that version — so the fake stamps one too.
     finalizeRecipe: () =>
       wallet.finalizeError
         ? Promise.reject(wallet.finalizeError)
         : Promise.resolve(
-            WalletTransaction.adopt("Finalized", carriedTransaction, LedgerV9OnlySchedule.v9),
+            WalletTransaction.adopt("Finalized", carriedTransaction, wallet.authoredAt),
           ),
 
     submitTransaction: () =>
       wallet.submitError ? Promise.reject(wallet.submitError) : Promise.resolve(TX_HASH),
 
-    queryTxHistoryByHash: () => Promise.resolve({ status: "SUCCESS" }),
+    queryTxHistoryByHash: vi.fn((_hash: string) => Promise.resolve({ status: "SUCCESS" })),
 
     revert: vi.fn((_recipe: unknown) => {
       if (wallet.revertError) return Promise.reject(wallet.revertError);
@@ -166,6 +171,19 @@ describe("mkRequestTokens - coin reservation handling", () => {
     // Nothing failed, so the reservation must stand: reverting here would put the
     // coins back while the transaction that spends them is already submitted.
     expect(wallet.revert).not.toHaveBeenCalled();
+  });
+
+  // Each fork moves the version the wallets seal at, and a drip must name its transaction on either side.
+  it.each([
+    ProtocolVersion.MinSupportedVersion,
+    ProtocolVersion.V9NativeForkVersion,
+    ProtocolVersion.V10NativeForkVersion,
+  ])("watches for finality of a transaction authored at version %s", async (authoredAt) => {
+    wallet.authoredAt = authoredAt;
+
+    await requestTokens(receiverAddress);
+
+    expect(wallet.queryTxHistoryByHash).toHaveBeenCalledWith(TX_HASH);
   });
 
   it("submits even though building the transfer left no coins available", async () => {

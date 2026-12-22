@@ -34,8 +34,9 @@
   "dependencies": {
     "@midnightntwrk/faucet-internal-api": "workspace:^",
     "@midnightntwrk/faucet-utils": "workspace:^",
-    "@midnightntwrk/ledger-v9": "^1.0.2-rc.0",
-    "@midnightntwrk/wallet-sdk": "^2.0.1",
+    "@midnightntwrk/ledger-v10": "1.0.0-rc.0",
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/wallet-sdk": "3.0.0-rc.0",
     "@types/lodash": "^4.17.28",
     "lodash": "^4.18.1",
     "vite": "^8.4.0",

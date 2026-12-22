@@ -23,8 +23,8 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@midnightntwrk/ledger-v9": "^1.0.2-rc.0",
-    "@midnightntwrk/wallet-sdk": "^2.0.1",
+    "@midnightntwrk/ledger-v10": "1.0.0-rc.0",
+    "@midnightntwrk/wallet-sdk": "3.0.0-rc.0",
     "@playwright/test": "^1.65.1",
     "axios": "^1.21.1",
     "dotenv": "^18.0.10",

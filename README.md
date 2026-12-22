@@ -186,8 +186,26 @@ Key env vars (everything except the two secrets has a sensible localhost default
 - `NODE_URL` — Midnight node RPC endpoint
 - `INDEXER_URL` — Indexer service URL
 - `PROVING_SERVER_URL` — Proof server URL
+- `PROVING_SERVER_V9_URL` — Proof server for ledger-v9 transactions, if different (see [Ledger versions](#ledger-versions))
 
 See `apps/server/src/config.ts` for the authoritative schema.
+
+### Ledger versions
+
+One build serves chains on ledger-v9 (node 2.x) and ledger-v10 (node 3.x), and follows a chain through the upgrade
+between them without a restart. The ledger is read from the protocol version the chain reports, so there is nothing to
+select.
+
+A proof server image proves for one ledger version only. Match `PROVING_SERVER_URL` to the chain: `proof-server:9.x` for
+ledger-v9, `proof-server:10.x` for ledger-v10. To carry a faucet through the upgrade, run both beforehand and set:
+
+- `PROVING_SERVER_URL` — the ledger-v10 proof server
+- `PROVING_SERVER_V9_URL` — the ledger-v9 proof server; unset it once the chain has upgraded
+
+The wallets do not all notice the upgrade at once; the unshielded one can take up to about five minutes. Drips requested
+in between stay `PENDING` and are sent once every wallet has moved.
+
+The `proofServer` connectivity check covers every proof server that is configured.
 
 ## Development
 

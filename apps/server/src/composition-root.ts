@@ -123,8 +123,11 @@ export const defaultRoot = (
 
             logger.debug(`isFullySynced to pick up tasks: ${isFullySynced}`);
 
+            // Mid-fork, a drip is built for the ledger of the wallet furthest behind, which the chain no longer accepts.
+            // Tasks wait it out: the unshielded wallet can learn of the fork minutes after the others.
             return (
               isFullySynced &&
+              !state.isCrossingFork &&
               state.unshielded.syncProgress?.highestTransactionId -
                 state.unshielded.syncProgress?.appliedId <=
                 50n &&
@@ -233,7 +236,12 @@ export const defaultRoot = (
             );
             const proofServerBg = HealthService.makeBackgroundCheck(
               "proofServer",
-              () => checkProofServer(config.urls.provingServer)(logger),
+              () =>
+                Promise.all(
+                  [config.urls.provingServer, config.urls.provingServerV9]
+                    .filter((url) => url !== undefined)
+                    .map((url) => checkProofServer(url)(logger)),
+                ),
               checkLogger,
             );
             const nodeServerBg = HealthService.makeBackgroundCheck(

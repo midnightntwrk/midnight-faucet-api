@@ -22,10 +22,11 @@ RELEASE_TAG_PATTERN='^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
 # inside the current major rather than jumping LTS lines unattended.
 NODE_MAJOR="$(sed -E 's/^([0-9]+)\..*/\1/' .nvmrc)"
 
+# tests/docker-compose-proof-server-dynamic.yml is left out on purpose: its proof
+# server has to match the ledger the live networks run, not the newest release.
 COMPOSE_FILES=(
   docker-compose.yml
   tests/docker-compose-dynamic.yml
-  tests/docker-compose-proof-server-dynamic.yml
 )
 
 log() { printf '%s\n' "$*"; }
@@ -127,7 +128,7 @@ current_tag() {
 
 # Replace the *whole* tag, not just its numeric prefix. The previous
 # `[0-9.]*` pattern stopped at the first hyphen, so bumping
-# `indexer-standalone:4.4.0-pre-alpha.15-...` rewrote only the `4.4.0`
+# `midnight-indexer:4.4.0-pre-alpha.15-...` rewrote only the `4.4.0`
 # and left the stale pre-release suffix welded onto the new version.
 replace_tag() {
   for file in "${COMPOSE_FILES[@]}"; do
@@ -152,10 +153,11 @@ update_image() {
   return 0
 }
 
+# Takes `<org>/<image>`: the proof server is published only to the legacy hyphenated org.
 update_ghcr_image() {
-  tags="$(ghcr_tags "midnight-ntwrk/$1" || true)"
+  tags="$(ghcr_tags "$1" || true)"
   latest="$(printf '%s\n' "$tags" | grep -E "$RELEASE_TAG_PATTERN" | latest_version || true)"
-  update_image "$1" "ghcr.io/midnight-ntwrk/$1" "$latest"
+  update_image "${1##*/}" "ghcr.io/$1" "$latest"
 }
 
 update_node() {
@@ -185,9 +187,9 @@ log "Checking pinned image versions..."
 update_node
 update_image postgres postgres \
   "$(dockerhub_tags postgres | grep -E '^[0-9]+$' | sort -n | tail -1 || true)"
-update_ghcr_image proof-server
-update_ghcr_image indexer-standalone
-update_ghcr_image midnight-node
+update_ghcr_image midnight-ntwrk/proof-server
+update_ghcr_image midnightntwrk/midnight-indexer
+update_ghcr_image midnightntwrk/midnight-node
 
 log ""
 log "Resulting diff:"

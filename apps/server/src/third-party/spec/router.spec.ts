@@ -17,7 +17,7 @@ import * as nodeCrypto from "node:crypto";
 import pino from "pino";
 import pinoPretty from "pino-pretty";
 import { of, BehaviorSubject, EMPTY } from "rxjs";
-import { ZswapSecretKeys } from "@midnightntwrk/ledger-v9";
+import { ZswapSecretKeys } from "@midnightntwrk/ledger-v10";
 import { UnshieldedAddress, MidnightBech32m } from "@midnightntwrk/wallet-sdk-address-format";
 import { NetworkId } from "@midnightntwrk/wallet-sdk-abstractions";
 import { prepareAuthContext } from "../../auth/authContext.js";
@@ -82,6 +82,7 @@ describe("Third-Party API", () => {
 
   const cachedState = {
     shielded: {
+      protocolVersion: 3_000_000n,
       address: "mn_addr_undeployed1dlv8dtj72cjhyrxynqn0ul8ct6jlc0fez6q9hvyj3p3k6urxncasewzfqz",
       availableCoins: [{ coin: { value: 50n } }, { coin: { value: 50n } }],
       totalCoins: [{ coin: { value: 50n } }, { coin: { value: 50n } }],
@@ -100,6 +101,7 @@ describe("Third-Party API", () => {
       },
     },
     unshielded: {
+      protocolVersion: 3_000_000n,
       address: unshieldedAddress,
       availableCoins: [{ utxo: { value: 50n } }, { utxo: { value: 50n } }],
       totalCoins: [{ utxo: { value: 50n } }, { utxo: { value: 50n } }],
@@ -116,6 +118,7 @@ describe("Third-Party API", () => {
       },
     },
     dust: {
+      protocolVersion: 3_000_000n,
       address: "mn_dust_undeployed1wvggp4jmr2ynq3xf5rzgshjqyxjmdg9sp8hke22tp8d8g5vrawnryf5gld6",
       availableCoins: [
         { token: { initialValue: 50n }, generatedNow: 50n },
@@ -428,6 +431,7 @@ describe("Third-Party API", () => {
     ({
       ...cachedState,
       unshielded: {
+        protocolVersion: 3_000_000n,
         address: unshieldedAddress,
         availableCoins: [{ utxo: { value: 50n } }],
         totalCoins: [{ utxo: { value: 50n } }],
