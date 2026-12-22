@@ -38,6 +38,27 @@ describe("config", () => {
       expect(config.db.ssl).toBe(false);
     });
   });
+  describe("ledger-v9 proving server", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("is absent unless configured", () => {
+      expect(loadConfig().urls.provingServerV9).toBeUndefined();
+    });
+
+    it("is read from PROVING_SERVER_V9_URL", () => {
+      vi.stubEnv("PROVING_SERVER_V9_URL", "http://prover-v9:6300");
+
+      expect(loadConfig().urls.provingServerV9).toEqual(new URL("http://prover-v9:6300"));
+    });
+
+    it("rejects a value that is not a URL", () => {
+      vi.stubEnv("PROVING_SERVER_V9_URL", "prover-v9");
+
+      expect(() => loadConfig()).toThrow(/Expected an URL/);
+    });
+  });
   describe("third-party amounts", () => {
     afterEach(() => {
       vi.unstubAllEnvs();

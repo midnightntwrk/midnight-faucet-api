@@ -1,6 +1,6 @@
 services:
   proof-server:
-    image: "ghcr.io/midnight-ntwrk/proof-server:9.0.2-rc.1"
+    image: "ghcr.io/midnight-ntwrk/proof-server:10.0.0-rc.1"
     container_name: proof-server_$TESTCONTAINERS_UID
     security_opt:
       - no-new-privileges:true
@@ -10,14 +10,21 @@ services:
       RUST_BACKTRACE: "full"
       EXTRA_ARGS: -v
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:6300/version"]
+      # The image ships no curl or wget, so bash makes the request itself.
+      test:
+        - "CMD"
+        - "bash"
+        - "-c"
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/6300 && printf 'GET /version HTTP/1.0\r\n\r\n' >&3 &&
+          read -r _ status _ <&3 && [ "$$status" = 200 ]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
 
   indexer:
-    image: "ghcr.io/midnight-ntwrk/indexer-standalone:4.1.101"
+    image: "ghcr.io/midnightntwrk/midnight-indexer:4.5.0-rc.0"
     container_name: indexer_$TESTCONTAINERS_UID
     security_opt:
       - no-new-privileges:true
@@ -38,7 +45,14 @@ services:
       APP__INFRA__SPO_NODE__BLOCKFROST_ID: "e2e-test-dummy"
 
     healthcheck:
-      test: ["CMD-SHELL", "curl -fs http://localhost:8088/ready"]
+      # The image ships no curl or wget, so bash makes the request itself.
+      test:
+        - "CMD"
+        - "bash"
+        - "-c"
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8088 && printf 'GET /ready HTTP/1.0\r\n\r\n' >&3 &&
+          read -r _ status _ <&3 && [ "$$status" = 200 ]
       interval: 5s
       timeout: 5s
       retries: 36
@@ -47,7 +61,7 @@ services:
       node:
         condition: service_healthy
   node:
-    image: "ghcr.io/midnight-ntwrk/midnight-node:2.1.200-rc.2"
+    image: "ghcr.io/midnightntwrk/midnight-node:3.0.0-beta.1"
     container_name: node_$TESTCONTAINERS_UID
     cap_drop:
       - ALL

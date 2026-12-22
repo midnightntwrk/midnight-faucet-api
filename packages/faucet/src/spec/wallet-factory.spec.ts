@@ -1,7 +1,40 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { doCheck, checkNode, checkIndexer, checkProofServer } from "../WalletFactory.js";
+import {
+  doCheck,
+  checkNode,
+  checkIndexer,
+  checkProofServer,
+  proversFor,
+  type WalletURLs,
+} from "../WalletFactory.js";
 import pino from "pino";
 import { URL } from "node:url";
+
+describe("proversFor", () => {
+  const urls: WalletURLs = {
+    nodeURL: new URL("wss://node:9944"),
+    indexerURL: new URL("http://indexer:8088/api/v4/graphql"),
+    indexerSubscriptionURL: new URL("wss://indexer:8088/api/v4/graphql/ws"),
+    provingServerURL: new URL("http://prover:6300"),
+  };
+
+  it("sends every ledger version to the one proof server by default", () => {
+    const { v8, v9, v10 } = proversFor(urls);
+
+    expect([v8, v9, v10]).toEqual(
+      Array.from({ length: 3 }, () => ({ kind: "server", url: urls.provingServerURL })),
+    );
+  });
+
+  it("sends only ledger-v9 transactions to a proof server given for them", () => {
+    const provingServerV9URL = new URL("http://prover-v9:6300");
+
+    const { v9, v10 } = proversFor({ ...urls, provingServerV9URL });
+
+    expect(v9).toEqual({ kind: "server", url: provingServerV9URL });
+    expect(v10).toEqual({ kind: "server", url: urls.provingServerURL });
+  });
+});
 
 describe("Health check functions", () => {
   let logger: pino.Logger;

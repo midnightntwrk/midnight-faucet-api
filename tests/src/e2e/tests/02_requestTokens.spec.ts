@@ -1,7 +1,7 @@
 import test, { expect } from "@playwright/test";
 import { getConfig, getWalletConfig } from "../setup/envConfig";
 import { pino } from "pino";
-import * as ledger from "@midnightntwrk/ledger-v9";
+import * as ledger from "@midnightntwrk/ledger-v10";
 import * as utils from "../setup/utils";
 import { DevnetFaucetMainPage } from "../pages/DevnetFaucetMainPage";
 import { WalletFacade } from "@midnightntwrk/wallet-sdk-facade";

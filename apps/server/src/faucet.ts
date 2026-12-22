@@ -10,6 +10,7 @@ export const transformURLs = (
 ): StandardWalletConfig["urls"] => ({
   nodeURL: serverConfigURLs.node,
   provingServerURL: serverConfigURLs.provingServer,
+  provingServerV9URL: serverConfigURLs.provingServerV9,
   indexerURL: serverConfigURLs.indexer,
   indexerSubscriptionURL: (() => {
     const out = new URL(serverConfigURLs.indexer);

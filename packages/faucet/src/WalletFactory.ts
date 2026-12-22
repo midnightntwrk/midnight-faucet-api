@@ -1,29 +1,49 @@
 /* eslint-disable @typescript-eslint/no-base-to-string */
 import {
   createKeystore,
-  CustomUnshieldedWallet,
   PublicKey,
+  UnshieldedWallet,
 } from "@midnightntwrk/wallet-sdk-unshielded-wallet";
-import { V2Builder as UnshieldedV2Builder } from "@midnightntwrk/wallet-sdk-unshielded-wallet/v2";
 import {
   NetworkId,
   NoOpTransactionHistoryStorage,
   ProtocolVersion,
+  SnapshotFormat,
+  SnapshotRouting,
 } from "@midnightntwrk/wallet-sdk-abstractions";
 import { URL } from "node:url";
 import pino from "pino";
 import * as WalletSeedUtils from "./WalletSeedUtils.js";
 import { type ResolvedConfiguration, WalletFacade } from "@midnightntwrk/wallet-sdk-facade";
 import { ShieldedWallet } from "@midnightntwrk/wallet-sdk-shielded";
-import { CustomDustWallet } from "@midnightntwrk/wallet-sdk-dust-wallet";
+import {
+  CustomForkingDustWallet,
+  type DefaultDustConfiguration,
+  dustVariantConfigurations,
+  dustWalletProbes,
+  type ForkingDustWalletClass,
+} from "@midnightntwrk/wallet-sdk-dust-wallet";
+import {
+  type SyncService as DustV1SyncService,
+  V1Builder as DustV1Builder,
+} from "@midnightntwrk/wallet-sdk-dust-wallet/v1";
 import {
   type DefaultV2Configuration,
-  type V2Variant,
+  type Migration as DustV2Migration,
+  SyncService as DustV2SyncService,
   V2Builder as DustV2Builder,
-  SyncService as DustSyncService,
+  type V2Variant,
 } from "@midnightntwrk/wallet-sdk-dust-wallet/v2";
-import { VariantBuilder } from "@midnightntwrk/wallet-sdk-runtime/abstractions";
-import { DustSecretKey, FinalizedTransaction, LedgerParameters } from "@midnightntwrk/ledger-v9";
+import {
+  type DefaultV3Configuration,
+  Migration as DustV3Migration,
+  SyncService as DustV3SyncService,
+  V3Builder as DustV3Builder,
+  type V3Variant,
+} from "@midnightntwrk/wallet-sdk-dust-wallet/v3";
+import { type VariantBuilder } from "@midnightntwrk/wallet-sdk-runtime/abstractions";
+import type * as ledgerV9 from "@midnightntwrk/ledger-v9";
+import type * as ledgerV10 from "@midnightntwrk/ledger-v10";
 import { pipe, Resource, Task } from "@midnightntwrk/faucet-utils";
 
 export const DustOptions = {
@@ -32,54 +52,13 @@ export const DustOptions = {
 };
 
 /**
- * The schedule the **facade** and the **dust wallet** run on: a single epoch, v9 everywhere.
+ * Where each ledger version begins on the chains the faucet serves: ledger-v9 from `2000000`, ledger-v10 from `3000000`.
  *
- * A boundary at the floor is how the SDK expresses that: `epochOf` collapses to one range when the handover is at
- * or below the minimum supported version, and the facade's `authoring()` then resolves to v9 for every version it
- * can ever observe.
- *
- * The facade needs this for a reason that has nothing to do with the chain. Its `currentVersion` is the *lowest* of
- * its three wallets, and the eventless dust capability never annotates a protocol version — dust reports `0n`
- * forever. Under a schedule with a real boundary that minimum would sit on the v8 side, so the facade would author
- * ledger-v8 transactions and refuse the ledger-v9 ones its own shielded wallet built. Collapsing its boundary puts
- * every version in one epoch, so the mismatch cannot arise and authoring is always v9.
- *
- * The dust wallet needs it because eventless sync is a ledger-v9-only capability and can therefore only run as a
- * single variant. It costs dust nothing: projections never read the event log, so where the boundary sits is not a
- * question dust has to answer.
- *
- * What must **not** use this is a wallet that reads the chain's event log — see {@link ForkCrossingSchedule}.
+ * The facade and all three wallets share this one schedule. Each wallet registers a variant per ledger version and is
+ * handed over at the boundaries, so one build serves a chain on any of them and follows it through a fork.
  */
-export const LedgerV9OnlySchedule: ProtocolVersion.ForkSchedule = {
-  v9: ProtocolVersion.MinSupportedVersion,
-};
-
-/**
- * The schedule the **shielded wallet** runs on: a real v8 → v9 boundary at {@link ProtocolVersion.V9NativeForkVersion}.
- *
- * A chain being v9 *at the tip* does not mean it is v9 *from genesis*. devnet forked in place at block 169496 —
- * blocks below it report protocol version `1000300` and carry `midnight:event[v9]` bytes, blocks above report
- * `2001000` and carry `event[v14]`. Only a chain born on ledger-v9 has the single epoch {@link LedgerV9OnlySchedule}
- * describes.
- *
- * That distinction is invisible to dust and fatal to shielded, because finding a shielded coin means trial-decrypting
- * every output with the viewing key — there is no projections shortcut, so the shielded wallet must read the log.
- * Given a boundary at the floor it believes it owns the whole timeline: nothing defers at a boundary that isn't
- * there, and with no preceding variant there is no `fromPreviousVersion` hand-over to inherit a cursor from. So it
- * starts at cursor zero and reads pre-fork bytes with the v9 reader, which is the SDK's own description of the
- * failure — "rewinding to zero would park it on a stretch of history that this ledger version's events do not
- * occupy".
- *
- * With a real boundary the wallet registers a variant either side. The default `ShieldedWallet` probes the chain
- * before choosing one, so on a chain already past the fork it begins on the ledger-v9 variant immediately; if the
- * probe goes unanswered it begins on ledger-v8 and is handed over — with its cursor — at the first post-fork batch.
- * Either way it never asks the v9 reader for v8 bytes.
- *
- * `V9NativeForkVersion` (`2000000`) is the right boundary for devnet even though devnet enacted the hand-over at
- * `2001000`: the boundary only has to separate the epochs, and `1000300 < 2000000 <= 2001000` does that.
- */
-export const ForkCrossingSchedule: ProtocolVersion.ForkSchedule =
-  ProtocolVersion.V9NativeForkSchedule;
+export const FAUCET_FORK_SCHEDULE: ProtocolVersion.ForkSchedule =
+  ProtocolVersion.NativeForkSchedule;
 
 /**
  * How long the eventless dust sync waits between passes.
@@ -91,47 +70,106 @@ export const ForkCrossingSchedule: ProtocolVersion.ForkSchedule =
  */
 export const DUST_BACKGROUND_SYNC_INTERVAL_MS = 5_000;
 
-/**
- * What the eventless sync service folds into the wallet — the dust package's `DustProjectionsUpdate`.
- *
- * Recovered from the service's own signature because the package does not re-export `v2/SyncSchema`, so the type
- * has no name reachable from here. It is needed only to annotate {@link eventlessDustVariantBuilder}, whose
- * inferred type would otherwise reference it and be unwriteable in the emitted declarations.
- */
-type EventlessDustUpdate =
-  ReturnType<typeof DustSyncService.makeEventLessSyncService> extends DustSyncService.SyncService<
-    infer _State,
-    infer _StartAux,
-    infer Update
-  >
-    ? Update
-    : never;
-
-/** The configuration {@link eventlessDustVariantBuilder} builds against. */
-export type EventlessDustConfiguration = DefaultV2Configuration &
-  DustSyncService.DefaultSyncConfiguration;
+/** What {@link eventlessDustWallet} is built from: the package's own configuration and the interval between passes. */
+export type EventlessDustConfiguration = DefaultDustConfiguration & {
+  backgroundSyncInterval: number;
+};
 
 /**
- * The dust variant the faucet runs: projections-based ("eventless") sync rather than a replay of the indexer's dust
- * event log.
+ * The ledger-v9 dust variant, syncing from projections.
  *
- * That path is a ledger-v9 capability — it reads four `DustLocalState` members no published ledger-v8 has — so it
- * can only run under a single-variant wallet, which is what {@link LedgerV9OnlySchedule} exists to make coherent.
- *
- * Separate from {@link buildWalletFacade} so it can be built in a test without standing up a facade: an incomplete
- * builder is only refused by `build()`, at runtime, and nothing in the types says which capability is missing.
+ * `withSync` drops the seed-to-key derivation, because it is typed against the sync service being replaced, so it is
+ * restated. A builder missing it is only refused by `build()`, at runtime.
  */
-export const eventlessDustVariantBuilder = (): VariantBuilder.VariantBuilder<
-  V2Variant<string, EventlessDustUpdate, FinalizedTransaction, DustSecretKey>,
-  EventlessDustConfiguration
+export const eventlessDustV2Builder = (
+  migration: () => DustV2Migration.StateMigration<DustV2Migration.PreviousLedgerWallet>,
+): VariantBuilder.VariantBuilder<
+  V2Variant<
+    string,
+    DustV2SyncService.DustProjectionsUpdate,
+    ledgerV9.FinalizedTransaction,
+    ledgerV9.DustSecretKey,
+    DustV2Migration.PreviousLedgerWallet
+  >,
+  DefaultV2Configuration & DustV2SyncService.DefaultSyncConfiguration
 > =>
   new DustV2Builder()
     .withDefaults()
-    .withSync(DustSyncService.makeEventLessSyncService, DustSyncService.makeEventLessSyncCapability)
-    // `withSync` drops the seed-to-key derivation, because it is typed against the start-aux of the sync service
-    // being replaced. The eventless service starts from a `DustSecretKey` like the default one, so the default
-    // derivation is what belongs here — but it has to be restated, and only `build()` will say so.
-    .withStartAuxDefaults();
+    .withSync(
+      DustV2SyncService.makeEventLessSyncService,
+      DustV2SyncService.makeEventLessSyncCapability,
+    )
+    .withStartAuxDefaults()
+    .withMigration(migration);
+
+/** The ledger-v10 twin of {@link eventlessDustV2Builder}. */
+export const eventlessDustV3Builder = (): VariantBuilder.VariantBuilder<
+  V3Variant<
+    string,
+    DustV3SyncService.DustProjectionsUpdate,
+    ledgerV10.FinalizedTransaction,
+    ledgerV10.DustSecretKey,
+    DustV3Migration.PreviousLedgerWallet
+  >,
+  DefaultV3Configuration & DustV3SyncService.DefaultSyncConfiguration
+> =>
+  new DustV3Builder()
+    .withDefaults()
+    .withSync(
+      DustV3SyncService.makeEventLessSyncService,
+      DustV3SyncService.makeEventLessSyncCapability,
+    )
+    .withStartAuxDefaults()
+    .withMigration(() => DustV3Migration.makeCrossLedgerMigration());
+
+/**
+ * The dust wallet the faucet runs: the SDK's own, with projections-based ("eventless") sync in place of a replay of the
+ * indexer's dust event log wherever the ledger supports it.
+ *
+ * Ledger-v8 does not, so that variant keeps event replay. The probes let a fresh start skip it on a chain past the v9
+ * fork: with `skipLedgerV8DustHistory` the wallet begins where the dust timeline reaches ledger-v9.
+ */
+export const eventlessDustWallet = (
+  configuration: EventlessDustConfiguration,
+): ForkingDustWalletClass<{
+  v1: DustV1SyncService.WalletSyncUpdate;
+  v2: DustV2SyncService.DustProjectionsUpdate;
+  v3: DustV3SyncService.DustProjectionsUpdate;
+}> => {
+  const { v1, v2, v3, migration } = dustVariantConfigurations(configuration);
+  return CustomForkingDustWallet(
+    { ...configuration, ...dustWalletProbes(configuration) },
+    {
+      v1: { builder: new DustV1Builder().withDefaults(), configuration: v1 },
+      v2: { builder: eventlessDustV2Builder(migration), configuration: v2 },
+      v3: { builder: eventlessDustV3Builder(), configuration: v3 },
+    },
+  );
+};
+
+const WRITER_LEDGER_STARTS_AT: Readonly<
+  Record<SnapshotFormat.SnapshotWriter, ProtocolVersion.ProtocolVersion>
+> = {
+  v1: ProtocolVersion.MinSupportedVersion,
+  v2: FAUCET_FORK_SCHEDULE.v9,
+  v3: FAUCET_FORK_SCHEDULE.v10,
+};
+
+/**
+ * Drops a snapshot stamped with a protocol version older than the ledger that wrote it.
+ *
+ * Single-variant wallets, which faucet releases up to 1.2.2 ran for dust and unshielded, stamp the minimum version
+ * whatever chain they follow. The SDK routes by that stamp, so it would hand ledger-v9 state to the ledger-v8 reader.
+ */
+export const readableSnapshot = (serialized: string | undefined): string | undefined => {
+  if (serialized === undefined) return undefined;
+  const { protocolVersion, writer } = SnapshotRouting.readEnvelope(serialized);
+  const isStampedBelowItsWriter =
+    protocolVersion._tag === "Some" &&
+    writer._tag === "Some" &&
+    protocolVersion.value < WRITER_LEDGER_STARTS_AT[writer.value];
+  return isStampedBelowItsWriter ? undefined : serialized;
+};
 
 export type FaucetWallet = WalletFacade;
 
@@ -152,6 +190,8 @@ export type WalletURLs = {
   indexerURL: URL;
   indexerSubscriptionURL: URL;
   provingServerURL: URL;
+  /** The proof server for ledger-v9 transactions, when `provingServerURL` serves a later ledger. */
+  provingServerV9URL?: URL;
 };
 
 export const doCheck = (name: string, healthcheckURL: URL) => (logger: pino.Logger) => {
@@ -239,6 +279,19 @@ export type StandardWalletConfig = {
   networkId: NetworkId.NetworkId;
 };
 
+/**
+ * The proof server for each ledger version. A proof server image proves for one ledger only, so following a chain
+ * through a fork takes one either side; with a single URL it serves every ledger version.
+ */
+export const proversFor = ({
+  provingServerURL,
+  provingServerV9URL,
+}: WalletURLs): NonNullable<ResolvedConfiguration["provers"]> => ({
+  v8: { kind: "server", url: provingServerURL },
+  v9: { kind: "server", url: provingServerV9URL ?? provingServerURL },
+  v10: { kind: "server", url: provingServerURL },
+});
+
 const buildWalletFacade = async (
   { urls, networkId }: StandardWalletConfig,
   shieldedSeed: Uint8Array,
@@ -247,11 +300,7 @@ const buildWalletFacade = async (
   serializedState?: CompositeSerializedState,
   logger?: pino.Logger,
 ): Promise<WalletFacade> => {
-  // `backgroundSyncInterval` belongs to the dust package's sync configuration rather than to the facade's, which
-  // names only what the wallets it ships ask for — and the wallet it ships syncs from a subscription that has no
-  // interval. The facade is generic over the configuration precisely so it can carry a field like this through to
-  // the wallets built from it.
-  const config: ResolvedConfiguration & { backgroundSyncInterval: number } = {
+  const config: ResolvedConfiguration & EventlessDustConfiguration = {
     indexerClientConnection: {
       indexerHttpUrl: urls.indexerURL.toString(),
       indexerWsUrl: urls.indexerSubscriptionURL.toString(),
@@ -260,7 +309,7 @@ const buildWalletFacade = async (
       size: 600,
       timeout: 1000,
     },
-    provingServerUrl: urls.provingServerURL,
+    provers: proversFor(urls),
     relayURL: urls.nodeURL,
     networkId,
     costParameters: {
@@ -269,67 +318,51 @@ const buildWalletFacade = async (
     },
     txHistoryStorage: new NoOpTransactionHistoryStorage(),
     backgroundSyncInterval: DUST_BACKGROUND_SYNC_INTERVAL_MS,
-    // The per-wallet configurations require a fork schedule; only the facade presets one.
-    forks: LedgerV9OnlySchedule,
+    skipLedgerV8DustHistory: true,
+    forks: FAUCET_FORK_SCHEDULE,
   };
 
-  // Shielded wallet — the one wallet here that replays the chain's event log, and so the one that needs a real
-  // fork boundary rather than the facade's collapsed one. See `ForkCrossingSchedule`.
-  const shieldedWallet = ShieldedWallet({ ...config, forks: ForkCrossingSchedule });
-
-  // `restore` is synchronous; the fresh start is not, because choosing a variant means asking the chain which side
-  // of the boundary it is on. Neither begins synchronization — the facade's `start` does that for both.
-  const shielded = serializedState?.shielded
-    ? shieldedWallet.restore(serializedState.shielded)
-    : await shieldedWallet.startWithSeed(shieldedSeed);
-
-  if (serializedState?.shielded) {
-    logger?.info("Started shielded wallet from serialized state");
-  } else {
-    logger?.info("Started shielded wallet from seed");
-  }
-
-  // Unshielded wallet
   const unshieldedKeystore = createKeystore({ kind: "schnorr", secret: unshieldedSeed }, networkId);
 
-  const unshieldedWallet = CustomUnshieldedWallet(
-    { ...config, txHistoryStorage: new NoOpTransactionHistoryStorage() },
-    new UnshieldedV2Builder().withDefaults(),
-  );
+  // `restore` is synchronous; a fresh start is not, because choosing a variant means asking the chain which ledger its
+  // history begins on. Neither begins synchronization — the facade's `start` does that.
+  const startWallet = async <TWallet>(
+    name: keyof CompositeSerializedState,
+    restore: (snapshot: string) => TWallet,
+    startFresh: () => Promise<TWallet>,
+  ): Promise<TWallet> => {
+    const snapshot = readableSnapshot(serializedState?.[name]);
+    const wallet = snapshot ? restore(snapshot) : await startFresh();
+    logger?.info(`Started ${name} wallet from ${snapshot ? "serialized state" : "seed"}`);
+    return wallet;
+  };
 
-  const unshielded = serializedState?.unshielded
-    ? unshieldedWallet.restore(serializedState.unshielded)
-    : unshieldedWallet.startWithPublicKey(PublicKey.fromKeyStore(unshieldedKeystore));
-
-  if (serializedState?.unshielded) {
-    logger?.info("Started unshielded wallet from serialized state");
-  } else {
-    logger?.info("Started unshielded wallet from seed");
-  }
-
-  // The facade's `dustParameters` is plain generation/decay rates, because a forking dust wallet has to hand each of
-  // its variants its own ledger version's rebuild of them. A single-variant V2 wallet is past that question and wants
-  // the ledger-v9 object itself, so the field is replaced rather than passed through.
-  const dustParameters = LedgerParameters.initialParameters().dust;
-
-  const Dust = CustomDustWallet({ ...config, dustParameters }, eventlessDustVariantBuilder());
-
-  const dust = serializedState?.dust
-    ? Dust.restore(serializedState.dust)
-    : Dust.startWithSeed(dustSeed, dustParameters);
-
-  if (serializedState?.dust) {
-    logger?.info("Started dust wallet from serialized state");
-  } else {
-    logger?.info("Started dust wallet from seed");
-  }
-
-  // Return a facade over the previously created wallets.
   return WalletFacade.init({
     configuration: config,
-    shielded: () => shielded,
-    unshielded: (): typeof unshielded => unshielded,
-    dust: (): typeof dust => dust,
+    shielded: (resolved) => {
+      const Shielded = ShieldedWallet(resolved);
+      return startWallet(
+        "shielded",
+        (snapshot) => Shielded.restore(snapshot),
+        () => Shielded.startWithSeed(shieldedSeed),
+      );
+    },
+    unshielded: (resolved) => {
+      const Unshielded = UnshieldedWallet(resolved);
+      return startWallet(
+        "unshielded",
+        (snapshot) => Unshielded.restore(snapshot),
+        () => Unshielded.startWithPublicKey(PublicKey.fromKeyStore(unshieldedKeystore)),
+      );
+    },
+    dust: (resolved) => {
+      const Dust = eventlessDustWallet(resolved);
+      return startWallet(
+        "dust",
+        (snapshot) => Dust.restore(snapshot),
+        () => Dust.startWithSeed(dustSeed),
+      );
+    },
   });
 };
 
@@ -433,12 +466,9 @@ export const WalletFactory = (
             serializedState,
             logger,
           ).catch((error: unknown) => {
-            // A snapshot these wallets cannot read is an ordinary thing to meet, not a bug: the dust and unshielded
-            // compositions are single-variant and read ledger-v9 only, so anything written by a wallet running the
-            // ledger-v8 variant is bytes they have no reader for. (The shielded wallet registers both sides and so
-            // reads either, but it shares the fallback — one unreadable member fails the whole build.) Syncing from
-            // the seed is slow but correct, and the alternative is a start that throws before there is a wallet for
-            // the stuck-sync detector to recover.
+            // A snapshot these wallets cannot read is an ordinary thing to meet, not a bug: it may come from a newer
+            // SDK, or from storage that was damaged. Syncing from the seed is slow but correct, and the alternative is
+            // a start that throws before there is a wallet for the stuck-sync detector to recover.
 
             // The reason is spelled out rather than logged as `{ error }`: the SDK raises Effect tagged errors,
             // whose own properties are non-enumerable, so pino renders them as `{}` and the cause is lost.

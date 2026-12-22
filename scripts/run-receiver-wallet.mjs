@@ -1,17 +1,15 @@
 #!/usr/bin/env -S node --experimental-specifier-resolution=node
-import { NetworkId } from "@midnightntwrk/wallet-sdk-abstractions";
+import { NetworkId, NoOpTransactionHistoryStorage } from "@midnightntwrk/wallet-sdk-abstractions";
 import { firstValueFrom, filter, tap, throttleTime } from "rxjs";
 import { HDWallet, Roles } from "@midnightntwrk/wallet-sdk-hd";
 import {
   createKeystore,
-  InMemoryTransactionHistoryStorage,
   PublicKey,
   UnshieldedWallet,
 } from "@midnightntwrk/wallet-sdk-unshielded-wallet";
 import { ShieldedWallet } from "@midnightntwrk/wallet-sdk-shielded";
 import { DustWallet } from "@midnightntwrk/wallet-sdk-dust-wallet";
 import { WalletFacade } from "@midnightntwrk/wallet-sdk-facade";
-import { ZswapSecretKeys, DustSecretKey, LedgerParameters } from "@midnightntwrk/ledger-v9";
 import { ShieldedAddress, UnshieldedAddress } from "@midnightntwrk/wallet-sdk-address-format";
 
 const networkId = NetworkId.NetworkId.Undeployed;
@@ -25,10 +23,11 @@ const configuration = {
   relayURL: new URL(`ws://127.0.0.1:9944`),
   networkId,
   costParameters: {
-    ledgerParams: LedgerParameters.initialParameters(),
     additionalFeeOverhead: 300_000_000_000_000n,
     feeBlocksMargin: 5,
   },
+  txHistoryStorage: new NoOpTransactionHistoryStorage(),
+  skipLedgerV8DustHistory: true,
 };
 
 const masterSeed = "0000000000000000000000000000000000000000000000000000000000001111";
@@ -61,30 +60,18 @@ const shieldedSeed = getShieldedSeed(masterSeed);
 const unshieldedSeed = getUnshieldedSeed(masterSeed);
 const dustSeed = getDustSeed(masterSeed);
 
-// Shielded wallet
-const shielded = ShieldedWallet(configuration).startWithSeed(shieldedSeed);
+const unshieldedKeystore = createKeystore({ kind: "schnorr", secret: unshieldedSeed }, networkId);
 
-// Unshielded wallet
-const unshieldedKeystore = createKeystore(unshieldedSeed, networkId);
-const unshielded = UnshieldedWallet({
-  ...configuration,
-  txHistoryStorage: new InMemoryTransactionHistoryStorage(),
-}).startWithPublicKey(PublicKey.fromKeyStore(unshieldedKeystore));
-
-// Dust wallet
-const dustParameters = LedgerParameters.initialParameters().dust;
-const dust = DustWallet(configuration).startWithSeed(dustSeed, dustParameters);
-
-// Create facade
 const wallet = await WalletFacade.init({
   configuration,
-  shielded: () => shielded,
-  unshielded: () => unshielded,
-  dust: () => dust,
+  shielded: (resolved) => ShieldedWallet(resolved).startWithSeed(shieldedSeed),
+  unshielded: (resolved) =>
+    UnshieldedWallet(resolved).startWithPublicKey(PublicKey.fromKeyStore(unshieldedKeystore)),
+  dust: (resolved) => DustWallet(resolved).startWithSeed(dustSeed),
 });
 
 console.log("Starting wallet...");
-await wallet.start(ZswapSecretKeys.fromSeed(shieldedSeed), DustSecretKey.fromSeed(dustSeed));
+await wallet.start({ shielded: shieldedSeed, unshielded: unshieldedSeed, dust: dustSeed });
 
 // Print address immediately so we can send tokens to it
 const initialState = await firstValueFrom(wallet.state());

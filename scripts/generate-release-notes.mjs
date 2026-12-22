@@ -31,10 +31,14 @@ const WORKSPACE_PACKAGES = [
 ];
 
 /** Dependencies reported in the Tested-with table, resolved from the lockfile. */
-const TESTED_WITH_PACKAGES = ["@midnightntwrk/wallet-sdk", "@midnightntwrk/ledger-v9"];
+const TESTED_WITH_PACKAGES = [
+  "@midnightntwrk/wallet-sdk",
+  "@midnightntwrk/ledger-v10",
+  "@midnightntwrk/ledger-v9",
+];
 
 /** Stack images reported in the Tested-with table, read from the deployment compose files. */
-const TESTED_WITH_IMAGES = ["midnight-node", "indexer-standalone", "proof-server"];
+const TESTED_WITH_IMAGES = ["midnight-node", "midnight-indexer", "proof-server"];
 
 /**
  * Compose files that describe how this release is actually deployed and end-to-end tested.

@@ -9,13 +9,17 @@ import { pipe, Resource } from "@midnightntwrk/faucet-utils";
 import { Duration } from "luxon";
 import pino from "pino";
 import { auditTime, firstValueFrom, map, Observable, shareReplay, Subject, tap } from "rxjs";
-import { FaucetWallet, LedgerV9OnlySchedule, WalletFactory } from "./WalletFactory.js";
+import { FAUCET_FORK_SCHEDULE, FaucetWallet, WalletFactory } from "./WalletFactory.js";
 import { createKeystore, UnshieldedWalletState } from "@midnightntwrk/wallet-sdk-unshielded-wallet";
 import { ShieldedWalletState } from "@midnightntwrk/wallet-sdk-shielded";
 import { DustWalletState } from "@midnightntwrk/wallet-sdk-dust-wallet";
-import { unshieldedToken } from "@midnightntwrk/ledger-v9";
-import { WalletFacade, CombinedTokenTransfer } from "@midnightntwrk/wallet-sdk-facade";
-import * as ledger from "@midnightntwrk/ledger-v9";
+import { unshieldedToken } from "@midnightntwrk/ledger-v10";
+import {
+  WalletFacade,
+  CombinedTokenTransfer,
+  protocolPhaseOf,
+} from "@midnightntwrk/wallet-sdk-facade";
+import * as ledger from "@midnightntwrk/ledger-v10";
 
 import { getIndexerPastGenesis } from "./indexer-past-genesis.js";
 import { logTxFinalityOutcome, observeTxFinality } from "./observe-tx-finality.js";
@@ -73,15 +77,28 @@ export class InsufficientFundsError extends Error {
 const SYNC_GAP_TOLERANCE = 50n;
 
 /**
- * The epoch the faucet acts in. `WalletTransaction` is ledger-agnostic and only yields the carried
- * transaction to a caller that states which protocol versions it speaks, so reading a transaction
- * hash needs one.
+ * Reads the hash of a finalized transaction, whichever ledger version authored it.
  *
- * Derived from the same schedule the wallets are built with rather than restating a version: the wallets stamp
- * transactions at the boundary they were registered against, so a constant computed from anything else would
- * refuse the very handles the facade just produced.
+ * `WalletTransaction` yields the carried transaction only to a caller that names the versions it speaks. Every ledger's
+ * transaction reports its hash the same way, so the epoch is the handle's own.
  */
-const V9_EPOCH = ProtocolVersion.epochOf(LedgerV9OnlySchedule.v9, LedgerV9OnlySchedule.v9);
+const transactionHashOf = (transaction: WalletTransaction<"Finalized">): string => {
+  const unwrapped = WalletTransaction.unwrapWithin<{
+    transactionHash(): { toString(): string };
+  }>(transaction, ProtocolVersion.epochIn(transaction.protocolVersion, FAUCET_FORK_SCHEDULE));
+  if (unwrapped._tag === "Left") throw unwrapped.left;
+  return unwrapped.right.transactionHash().toString();
+};
+
+const isCrossingFork = ({ shielded, unshielded, dust }: WalletState): boolean =>
+  protocolPhaseOf(
+    {
+      shielded: shielded.protocolVersion,
+      unshielded: unshielded.protocolVersion,
+      dust: dust.protocolVersion,
+    },
+    FAUCET_FORK_SCHEDULE,
+  )._tag === "Crossing";
 
 export const calculateFaucetState = (state: WalletState): FaucetState => {
   const unshieldedToken = ledger.unshieldedToken().raw;
@@ -123,6 +140,7 @@ export const calculateFaucetState = (state: WalletState): FaucetState => {
     shielded: shieldedState,
     unshielded: unshieldedState,
     dust: dustState,
+    isCrossingFork: isCrossingFork(state),
   };
 };
 
@@ -164,8 +182,13 @@ export const getFaucetState = (
   return wallet.state().pipe(
     auditTime(250),
     map((state: WalletState) => {
-      if (previousWalletState && !coinArraysChanged(previousWalletState, state)) {
-        return cachedFaucetState!;
+      // A fork moves the wallets to another ledger without touching a coin.
+      if (
+        previousWalletState &&
+        !coinArraysChanged(previousWalletState, state) &&
+        cachedFaucetState?.isCrossingFork === isCrossingFork(state)
+      ) {
+        return cachedFaucetState;
       }
       previousWalletState = state;
       cachedFaucetState = calculateFaucetState(state);
@@ -298,15 +321,7 @@ export const mkRequestTokens = (
         );
 
         const finalizedTx = await wallet.finalizeRecipe(signedTxRecipe);
-        const unwrapped = WalletTransaction.unwrapWithin<{
-          transactionHash(): { toString(): string };
-        }>(finalizedTx, V9_EPOCH);
-        if (unwrapped._tag === "Left") {
-          logger.info("We have a recipe to submit");
-
-          throw unwrapped.left;
-        }
-        const finalizedTxHash = unwrapped.right.transactionHash().toString();
+        const finalizedTxHash = transactionHashOf(finalizedTx);
 
         logger.info("We have a recipe to submit");
         const submittedTxHash = await wallet.submitTransaction(finalizedTx);

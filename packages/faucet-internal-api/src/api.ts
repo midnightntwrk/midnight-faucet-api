@@ -303,6 +303,8 @@ export const faucetStateCodec = t.readonly(
 );
 export type FaucetState = t.TypeOf<typeof faucetStateCodec> & {
   shielded: { address: ShieldedAddress };
+  /** The wallets are on different ledger versions: a fork has reached some of them and not yet the rest. */
+  isCrossingFork: boolean;
 };
 
 export interface FaucetRequests {

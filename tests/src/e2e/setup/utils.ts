@@ -13,7 +13,6 @@ import {
 import { NoOpTransactionHistoryStorage } from "@midnightntwrk/wallet-sdk-abstractions";
 import { ShieldedWallet, type ShieldedWalletClass } from "@midnightntwrk/wallet-sdk-shielded";
 import { DustWallet } from "@midnightntwrk/wallet-sdk-dust-wallet";
-import { LedgerParameters } from "@midnightntwrk/ledger-v9";
 import * as fs from "node:fs";
 import { exit } from "node:process";
 import { NetworkId } from "@midnightntwrk/wallet-sdk-abstractions";
@@ -66,8 +65,7 @@ export const buildWalletFacade = async (
 
   const dustSeed = getDustSeed(walletSeed);
   const Dust = DustWallet(walletConfig);
-  const dustParameters = LedgerParameters.initialParameters().dust;
-  const dustWallet = Dust.startWithSeed(dustSeed, dustParameters);
+  const dustWallet = Dust.startWithSeed(dustSeed);
 
   return WalletFacade.init({
     configuration: walletConfig,

@@ -28,7 +28,7 @@ import {
   getFaucetState,
 } from "../FaucetImpl.js";
 import { doCheck, StandardWalletConfig, WalletFactory, WalletURLs } from "../WalletFactory.js";
-import { unshieldedToken } from "@midnightntwrk/ledger-v9";
+import { unshieldedToken } from "@midnightntwrk/ledger-v10";
 
 type Environment = {
   urls: WalletURLs;

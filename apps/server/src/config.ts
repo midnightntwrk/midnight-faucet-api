@@ -48,6 +48,15 @@ convict.addFormat({
 });
 
 convict.addFormat({
+  name: "faucet-optional-url",
+  validate(val) {
+    if (val !== "" && !URL.canParse(String(val))) {
+      throw new Error("Expected an URL or an empty string");
+    }
+  },
+});
+
+convict.addFormat({
   name: "faucet-path",
   validate(val) {
     if (typeof val === "string" && path.isAbsolute(val) && fs.statSync(val).isDirectory()) {
@@ -105,6 +114,8 @@ export interface ServerConfig {
     node: URL;
     indexer: URL;
     provingServer: URL;
+    /** Set only when `provingServer` cannot prove ledger-v9 transactions. */
+    provingServerV9?: URL;
   };
   rateLimiting: RateLimitConfig;
   logging: LoggingConfig;
@@ -331,6 +342,13 @@ export const schema = {
       env: "PROVING_SERVER_URL",
       arg: "proving-server-url",
     },
+    provingServerV9: {
+      doc: "URL to the proving server for ledger-v9 transactions, for following a chain through the v10 fork. Defaults to 'urls.provingServer'",
+      format: "faucet-optional-url",
+      default: "",
+      env: "PROVING_SERVER_V9_URL",
+      arg: "proving-server-v9-url",
+    },
   },
   rateLimiting: {
     maxDailyRequests: {
@@ -521,6 +539,9 @@ export const loadConfig = (): ServerConfig => {
       node: new URL(config.get("urls.node")),
       indexer: new URL(config.get("urls.indexer")),
       provingServer: new URL(config.get("urls.provingServer")),
+      ...(config.get("urls.provingServerV9")
+        ? { provingServerV9: new URL(config.get("urls.provingServerV9")) }
+        : {}),
     },
     rateLimiting: {
       maxDailyRequests: config.get("rateLimiting.maxDailyRequests"),
@@ -569,6 +590,9 @@ export const loadConfig = (): ServerConfig => {
         node: `URL<${finalConfig.urls.node.toString()}>`,
         indexer: `URL<${finalConfig.urls.indexer.toString()}>`,
         provingServer: `URL<${finalConfig.urls.provingServer.toString()}>`,
+        ...(finalConfig.urls.provingServerV9
+          ? { provingServerV9: `URL<${finalConfig.urls.provingServerV9.toString()}>` }
+          : {}),
       },
     });
   }

@@ -37,7 +37,7 @@ import {
   EMPTY,
   Subject,
 } from "rxjs";
-import { ZswapSecretKeys } from "@midnightntwrk/ledger-v9";
+import { ZswapSecretKeys } from "@midnightntwrk/ledger-v10";
 import { UnshieldedAddress, MidnightBech32m } from "@midnightntwrk/wallet-sdk-address-format";
 import { NetworkId } from "@midnightntwrk/wallet-sdk-abstractions";
 import { prepareAuthContext } from "../auth/authContext.js";
@@ -96,6 +96,7 @@ describe("Faucet Server", () => {
 
   const cachedState = {
     shielded: {
+      protocolVersion: 3_000_000n,
       address:
         "mn_shield-addr_undeployed1ultslmhufn32879kzanlsvmxvt493tk83y82hrwchggy5r93gpex5uajcx78sucyaghmgshlcn8c4xedxxgr4lejkjh5ztz0m47uk5q9uacj",
       availableCoins: [{ coin: { value: 50n } }, { coin: { value: 50n } }],
@@ -115,6 +116,7 @@ describe("Faucet Server", () => {
       },
     },
     unshielded: {
+      protocolVersion: 3_000_000n,
       address: unshieldedAddress,
       availableCoins: [{ utxo: { value: 50n } }, { utxo: { value: 50n } }],
       totalCoins: [{ utxo: { value: 50n } }, { utxo: { value: 50n } }],
@@ -131,6 +133,7 @@ describe("Faucet Server", () => {
       },
     },
     dust: {
+      protocolVersion: 3_000_000n,
       address: "mn_dust_undeployed1wvggp4jmr2ynq3xf5rzgshjqyxjmdg9sp8hke22tp8d8g5vrawnryf5gld6",
       availableCoins: [
         { token: { initialValue: 50n }, generatedNow: 50n },
@@ -1674,6 +1677,53 @@ describe("Faucet Server", () => {
         }),
         Task.unsafeRun,
       );
+    });
+
+    it("holds a drip in the queue while the wallets are crossing a fork, then dispenses it", () => {
+      const receiver = getRandomBech32mAddress();
+      const settled = calculateFaucetState(cachedState);
+      const state$ = new BehaviorSubject({ ...settled, isCrossingFork: true });
+      const dispensed = vi.fn();
+      const crossingFaucet: Faucet = {
+        ...stubFaucet((address) => {
+          dispensed(address);
+          return Promise.resolve({
+            transactionIdentifier: nodeCrypto.randomBytes(32).toString("hex"),
+            timeToNextRequest: Duration.fromMillis(0),
+          });
+        }),
+        state$,
+      };
+      const faucetUrl = `http://${config.host}:${config.port}/api`;
+      const statusChecker = checkDripStatus(faucetUrl);
+
+      return withKnex(async (knex) => {
+        // Leftovers from earlier tests would otherwise be picked ahead of this drip.
+        await clearPendingTasks(knex);
+
+        return pipe(
+          defaultRoot(config, () => Resource.of(crossingFaucet)),
+          Resource.flatMap((root) => prepareServer(config, root)),
+          Resource.use(() =>
+            Task.lift(async () => {
+              const res = await postDrip(faucetUrl, receiver);
+              expect(res.status).toBe(200);
+              const { dripId } = await res.json();
+
+              // pollTime is 1ms, so an open gate would have dispensed long before this.
+              await sleep(500);
+              expect(dispensed).not.toHaveBeenCalled();
+              expect((await statusChecker(dripId)).status).toBe("PENDING");
+
+              state$.next({ ...settled, isCrossingFork: false });
+
+              expect(await waitForFinalStatus(statusChecker, dripId)).toBe("CONFIRMED");
+              expect(dispensed).toHaveBeenCalledTimes(1);
+            }),
+          ),
+          Task.unsafeRun,
+        );
+      });
     });
 
     // Regression: drips picked up while the indexer was at genesis failed with

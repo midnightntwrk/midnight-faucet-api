@@ -1,13 +1,13 @@
 services:
   proof-server:
-    image: "ghcr.io/midnight-ntwrk/proof-server:9.0.0-rc.7"
+    image: "ghcr.io/midnight-ntwrk/proof-server:10.0.0-rc.1"
     container_name: "faucet-test-proof-server"
     ports:
       - 6300
     environment:
       RUST_BACKTRACE: "full"
   indexer:
-    image: "ghcr.io/midnight-ntwrk/indexer-standalone:4.4.0-pre-alpha.15-l91r3-n2r3-bridge-and-events-epics-blockhash-dust-f06af4b4"
+    image: "ghcr.io/midnightntwrk/midnight-indexer:4.5.0-rc.0"
     container_name: "faucet-test-indexer"
     ports:
       - "8088:8088"
@@ -28,16 +28,13 @@ services:
       APP__INFRA__LEDGER_STATE_STORAGE__PASSWORD: "indexer" # checkov:skip=CKV_SECRET_6 local test database, not a real credential
       APP__INFRA__SPO_NODE__URL: "ws://node:9944"
       APP__INFRA__SPO_NODE__BLOCKFROST_ID: "faucet-test-dummy"
-    # No healthcheck: this image ships neither curl nor wget, so an in-container HTTP probe
-    # exits 127 on every attempt and the container is marked unhealthy. Readiness is gated
-    # from the host in faucet.spec.ts via Wait.forHttp("/ready", 8088). Do not substitute
-    # `cat /var/run/indexer-standalone/running` — the entrypoint touches that file before
-    # launching indexer-standalone, so it signals liveness, not readiness.
+    # No healthcheck: readiness is gated from the host in faucet.spec.ts via
+    # Wait.forHttp("/ready", 8088). `/var/run/midnight-indexer/running` signals liveness only.
     depends_on:
       node:
         condition: service_healthy
   node:
-    image: "ghcr.io/midnight-ntwrk/midnight-node:2.0.0-rc.3"
+    image: "ghcr.io/midnightntwrk/midnight-node:3.0.0-beta.1"
     container_name: "faucet-test-node"
     ports:
       - "9944:9944"

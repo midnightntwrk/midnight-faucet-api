@@ -8,6 +8,14 @@ const configWithIndexerURL = (indexerURL: URL): ServerConfig["urls"] => ({
 });
 
 describe("Faucet configuration", () => {
+  it("passes the ledger-v9 proving server on when one is configured", () => {
+    const urls = configWithIndexerURL(new URL("http://localhost:8088/api/v4/graphql"));
+    const provingServerV9 = new URL("http://localhost:6301");
+
+    expect(transformURLs(urls).provingServerV9URL).toBeUndefined();
+    expect(transformURLs({ ...urls, provingServerV9 }).provingServerV9URL).toEqual(provingServerV9);
+  });
+
   describe("handling PubSub subscription protocol", () => {
     it("uses WS for HTTP setting", () => {
       const serverConfigURLs = configWithIndexerURL(
