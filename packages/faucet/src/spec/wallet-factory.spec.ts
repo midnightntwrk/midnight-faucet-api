@@ -12,9 +12,9 @@ import { URL } from "node:url";
 
 describe("proversFor", () => {
   const urls: WalletURLs = {
-    nodeURL: new URL("ws://node:9944"),
+    nodeURL: new URL("wss://node:9944"),
     indexerURL: new URL("http://indexer:8088/api/v4/graphql"),
-    indexerSubscriptionURL: new URL("ws://indexer:8088/api/v4/graphql/ws"),
+    indexerSubscriptionURL: new URL("wss://indexer:8088/api/v4/graphql/ws"),
     provingServerURL: new URL("http://prover:6300"),
   };
 
