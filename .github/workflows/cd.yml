@@ -69,7 +69,7 @@ jobs:
         # PAT, and GHCR links the new package to this repo automatically. Note the package
         # is still created *private* on first push — visibility is not inherited — so a
         # one-time manual flip to public in the package settings is required.
-        uses: docker/login-action@d0b8297dd55199249f38268efae35fcb03f75aab # v3.7.0
+        uses: docker/login-action@be95718e9f639f05753fc571b0211d34cd48e08b # v3.7.0
         with:
           registry: "https://ghcr.io"
           username: ${{ github.actor }}
