@@ -921,7 +921,7 @@ __metadata:
     "@midnightntwrk/wallet-sdk": "npm:^2.0.1"
     "@playwright/test": "npm:^1.65.1"
     "@types/node": "npm:^26.6.11"
-    axios: "npm:^1.21.1"
+    axios: "npm:^1.22.0"
     dotenv: "npm:^18.0.10"
     eslint: "npm:^10.16.0"
     fast-check: "npm:^4.11.0"
