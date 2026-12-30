@@ -25,6 +25,7 @@
     "lint": "eslint --max-warnings=0",
     "build": "tsc -b ./tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
     "prepack": "yarn build",
     "do-publish": "yarn npm publish"
   },
@@ -35,7 +36,8 @@
     "eslint": "10.16.0",
     "fast-check": "4.11.0",
     "testcontainers": "12.2.2",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@midnightntwrk/faucet-internal-api": "workspace:^",

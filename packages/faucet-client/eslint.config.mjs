@@ -4,7 +4,10 @@ export default [
   {
     ignores: [
       '*.mjs',
-      "dist/**"
+      "dist/**",
+      "coverage/**",
+      ".vitest/**",
+      "reports/**",
     ]
   },
   ...rootConfig.map(config => ({
